@@ -1,5 +1,5 @@
 import { Condition, Detail, Device, Environment, MAX_HISTORY, METRICS, OPS, Round, Rule, Snapshot, UNITS } from './Model';
-import { checkSnapshot, checkTime } from './Codec';
+import { encode, checkTime } from './Codec';
 
 function matches(input: number, c: Condition): boolean {
   switch (c.op) {
@@ -58,24 +58,21 @@ function copyEnv(env: Environment): Environment {
 
 // 一次运行只读取一份环境。时间由调用者注入，测试时无需读取系统时钟。
 export function evaluate(state: Snapshot, time: number): Snapshot {
-  checkSnapshot(state);
   checkTime(time);
-  const values: number[] = [state.env.temperature, state.env.humidity, state.env.lux];
-  const devices: Device[] = state.devices.map((d: Device): Device => {
-    return { id: d.id, on: d.on };
-  });
-  const ordered = state.rules.slice().sort((a: Rule, b: Rule): number => {
+  // 存档只包含 JSON 数据。先校验再深拷贝，后续编辑条件也不会篡改运行前的快照。
+  const next = JSON.parse(encode(state)) as Snapshot;
+  const values: number[] = [next.env.temperature, next.env.humidity, next.env.lux];
+  const ordered = next.rules.slice().sort((a: Rule, b: Rule): number => {
     return a.priority === b.priority ? a.id - b.id : b.priority - a.priority;
   });
   const winners = new Map<number, Rule>();
-  const round: Round = { time: time, env: copyEnv(state.env), details: [] };
+  const round: Round = { time: time, env: copyEnv(next.env), details: [] };
   for (const rule of ordered) {
-    round.details.push(decide(rule, values, devices[rule.device], winners));
+    round.details.push(decide(rule, values, next.devices[rule.device], winners));
   }
-  const history = state.history.slice(0, MAX_HISTORY - 1);
-  history.unshift(round);
-  return {
-    version: state.version, env: copyEnv(state.env), devices: devices, rules: state.rules.slice(),
-    nextId: state.nextId, history: history
-  };
+  next.history.unshift(round);
+  if (next.history.length > MAX_HISTORY) {
+    next.history.pop();
+  }
+  return next;
 }
