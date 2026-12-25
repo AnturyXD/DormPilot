@@ -1,0 +1,8 @@
+{
+  "modelVersion": "5.0.0",
+  "name": "dormpilot",
+  "version": "1.0.0",
+  "description": "用可回放的规则演练宿舍自动化",
+  "dependencies": {},
+  "devDependencies": { "@ohos/hypium": "1.0.21" }
+}
