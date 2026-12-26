@@ -1,0 +1,5 @@
+pid before force-stop = 9879
+force stop process successfully.
+pid while stopped = []
+start ability successfully.
+pid after start = 12542
