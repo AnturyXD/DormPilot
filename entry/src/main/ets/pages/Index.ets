@@ -315,7 +315,7 @@ struct Index {
   @Builder
   stepButton(index: number, delta: number) {
     Button(delta > 0 ? '＋' : '−', { type: ButtonType.Circle })
-      .width(30).height(30).fontSize(18).fontColor(GREEN).backgroundColor(PALE)
+      .width(30).height(30).padding(0).fontSize(18).fontColor(GREEN).backgroundColor(PALE)
       .id((delta > 0 ? 'increase' : 'decrease') + index)
       .accessibilityText(METRICS[index] + (delta > 0 ? '增加一' : '减少一') + UNITS[index])
       .enabled(delta > 0 ? sensorValue(this.model.env, index) < MAX_VALUES[index] :
