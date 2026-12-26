@@ -100,7 +100,7 @@ export function inRange(n: number, min: number, max: number): boolean {
   return Number.isSafeInteger(n) && n >= min && n <= max;
 }
 
-// 校验错误直接用于表单反馈。规则尚未启用时也须通过校验，以免日后启用坏数据。
+// 读档和执行时只检查数据是否合法，允许旧版中永远不会命中的规则被载入并修正。
 export function validateRule(r: Rule): string {
   if (!r || !Number.isSafeInteger(r.id) || r.id < 1) {
     return '规则编号无效';
@@ -124,6 +124,29 @@ export function validateRule(r: Rule): string {
     }
     if (!inRange(c.value, 0, MAX_VALUES[c.metric])) {
       return `${METRICS[c.metric]}阈值须为 0～${MAX_VALUES[c.metric]} 的整数`;
+    }
+  }
+  return '';
+}
+
+// 新建或修改时进一步检查是否存在可触发的整数读数。不同指标各自求交集。
+export function validateDraft(r: Rule): string {
+  const error = validateRule(r);
+  if (error) {
+    return error;
+  }
+  const lower: number[] = [0, 0, 0];
+  const upper = MAX_VALUES.slice();
+  for (const c of r.conditions) {
+    const m = c.metric;
+    // 将严格不等式换成闭区间，例如温度 > 28 等价于至少 29 ℃。
+    if (c.op === 0 || c.op === 2) {
+      lower[m] = Math.max(lower[m], c.value + (c.op === 2 ? 1 : 0));
+    } else {
+      upper[m] = Math.min(upper[m], c.value - (c.op === 3 ? 1 : 0));
+    }
+    if (lower[m] > upper[m]) {
+      return `${METRICS[m]}在 0～${MAX_VALUES[m]} ${UNITS[m]} 内没有符合条件的整数，请调整阈值或比较符`;
     }
   }
   return '';

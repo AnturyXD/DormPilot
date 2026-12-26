@@ -1,4 +1,4 @@
-import { Condition, DEVICE_NAMES, MAX_VALUES, METRICS, OPS, Rule, UNITS, validateRule } from '../domain/Model';
+import { Condition, DEVICE_NAMES, MAX_VALUES, METRICS, OPS, Rule, UNITS, validateDraft } from '../domain/Model';
 
 const GREEN = '#106D59';
 const INK = '#102E32';
@@ -104,7 +104,7 @@ export struct RuleEditor {
       id: this.initial.id, name: this.ruleName.trim(), enabled: this.initial.enabled,
       priority: this.priorityValue, conditions: this.parts, device: this.device, on: this.turnOn
     };
-    this.error = validateRule(result);
+    this.error = validateDraft(result);
     if (this.error.length === 0) {
       this.onSave(result);
     }
@@ -120,6 +120,7 @@ export struct RuleEditor {
   }
 
   private toggleSecond(): void {
+    this.error = '';
     if (this.parts.length === 2) {
       this.parts.pop();
     } else if (this.parts[0].metric === 2) {
@@ -144,7 +145,7 @@ export struct RuleEditor {
       }
     }.width('100%');
     ConditionPanel({ positionId: i, condition: this.parts[i],
-      change: (c: Condition) => { this.parts[i] = c; } });
+      change: (c: Condition) => { this.parts[i] = c; this.error = ''; } });
   }
 
   build() {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from '@ohos/hypium';
-import { evaluate } from '../../../main/ets/domain/Engine';
-import { Device, factory, validateRule } from '../../../main/ets/domain/Model';
+import { decode, encode } from '../../../main/ets/domain/Codec';
+import { evaluate, previewRound } from '../../../main/ets/domain/Engine';
+import { Device, factory, validateDraft, validateRule } from '../../../main/ets/domain/Model';
 import { detailOf, fanRule, night, START } from '../common/Fixtures';
 
 export default function engineTest(): void {
@@ -160,6 +161,67 @@ export default function engineTest(): void {
       expect(validateRule(rule).length).assertLarger(0);
       rule.conditions[0].value = 45;
       expect(validateRule(rule)).assertEqual('');
+    });
+
+    it('E14_strict_limits_rejected_only_for_new_edits', 0, () => {
+      const state = factory();
+      const rule = state.rules[0];
+      rule.conditions = [{ metric: 0, op: 2, value: 45 }];
+      expect(validateDraft(rule)).assertContain('温度');
+      // 旧版允许保存该条件。重启后能打开原数据，编辑修正后才能再次保存。
+      const restored = decode(encode(state));
+      expect(detailOf(evaluate(restored, START), rule.id).status).assertEqual('未命中');
+      restored.rules[0].conditions[0].op = 0;
+      expect(validateDraft(restored.rules[0])).assertEqual('');
+      rule.conditions = [{ metric: 2, op: 3, value: 0 }];
+      expect(validateDraft(rule)).assertContain('照度');
+      rule.conditions[0].op = 1;
+      expect(validateDraft(rule)).assertEqual('');
+    });
+
+    it('E15_integer_intersection_can_be_empty_or_a_single_value', 0, () => {
+      const rule = fanRule(1, 60, true);
+      rule.conditions = [{ metric: 0, op: 0, value: 35 }, { metric: 0, op: 1, value: 30 }];
+      expect(validateDraft(rule)).assertContain('温度');
+      rule.conditions = [{ metric: 1, op: 2, value: 40 }, { metric: 1, op: 3, value: 41 }];
+      expect(validateDraft(rule)).assertContain('湿度');
+      // 调成 40 < 湿度 < 42 后刚好允许 41，比较顺序不能改变结果。
+      rule.conditions[1].value = 42;
+      expect(validateDraft(rule)).assertEqual('');
+      rule.conditions.reverse();
+      expect(validateDraft(rule)).assertEqual('');
+    });
+
+    it('E16_different_metrics_use_independent_ranges', 0, () => {
+      const rule = fanRule(1, 60, true);
+      rule.conditions = [{ metric: 2, op: 0, value: 850 }, { metric: 0, op: 1, value: 10 }];
+      expect(validateDraft(rule)).assertEqual('');
+      rule.conditions[1].value = -1;
+      expect(validateDraft(rule)).assertContain('温度阈值');
+    });
+
+    it('E17_same_name_conflict_identifies_the_winning_rule', 0, () => {
+      const state = night();
+      state.rules[0].name = state.rules[4].name;
+      state.rules[0].priority = state.rules[4].priority;
+      const result = evaluate(state, START);
+      expect(detailOf(result, 5).status).assertEqual('冲突');
+      expect(detailOf(result, 5).reason).assertContain('#1「夜间静音」');
+      expect(result.devices[0].on).assertTrue();
+    });
+
+    it('E18_preview_matches_run_and_preserves_the_entire_snapshot', 0, () => {
+      const state = evaluate(factory(), START);
+      state.env = night().env;
+      const before = JSON.stringify(state);
+      const preview = previewRound(state);
+      expect(preview.time).assertEqual(0);
+      const actual = evaluate(state, START + 1).history[0];
+      expect(preview.details).assertDeepEquals(actual.details);
+      expect(preview.env).assertDeepEquals(actual.env);
+      preview.env.lux = 888;
+      preview.details[0].name = '测试副本';
+      expect(JSON.stringify(state)).assertEqual(before);
     });
   });
 }

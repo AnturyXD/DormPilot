@@ -1,5 +1,5 @@
 import { Condition, Detail, Device, Environment, MAX_HISTORY, METRICS, OPS, Round, Rule, Snapshot, UNITS } from './Model';
-import { encode, checkTime } from './Codec';
+import { checkSnapshot, checkTime, encode } from './Codec';
 
 function matches(input: number, c: Condition): boolean {
   switch (c.op) {
@@ -41,7 +41,7 @@ function decide(rule: Rule, values: number[], device: Device, winners: Map<numbe
   const winner = winners.get(device.id);
   if (winner !== undefined) {
     detail.status = winner.on === rule.on ? '重复' : '冲突';
-    detail.reason += `。已由「${winner.name}」决定${winner.on ? '开启' : '关闭'}`;
+    detail.reason += `。已由规则 #${winner.id}「${winner.name}」决定${winner.on ? '开启' : '关闭'}`;
     return detail;
   }
   // 即使设备已经处于目标状态，也必须锁定它，防止低优先级请求覆盖决定。
@@ -56,11 +56,8 @@ function copyEnv(env: Environment): Environment {
   return { temperature: env.temperature, humidity: env.humidity, lux: env.lux };
 }
 
-// 一次运行只读取一份环境。时间由调用者注入，测试时无需读取系统时钟。
-export function evaluate(state: Snapshot, time: number): Snapshot {
-  checkTime(time);
-  // 存档只包含 JSON 数据。先校验再深拷贝，后续编辑条件也不会篡改运行前的快照。
-  const next = JSON.parse(encode(state)) as Snapshot;
+// 预览和正式执行使用同一套判断，只修改调用者提供的设备副本。
+function runRound(next: Snapshot, time: number): Round {
   const values: number[] = [next.env.temperature, next.env.humidity, next.env.lux];
   const ordered = next.rules.slice().sort((a: Rule, b: Rule): number => {
     return a.priority === b.priority ? a.id - b.id : b.priority - a.priority;
@@ -70,7 +67,28 @@ export function evaluate(state: Snapshot, time: number): Snapshot {
   for (const rule of ordered) {
     round.details.push(decide(rule, values, next.devices[rule.device], winners));
   }
-  next.history.unshift(round);
+  return round;
+}
+
+// 拖动滑块时只复制四台设备。历史记录既不参与判断，也不需要逐帧序列化。
+export function previewRound(state: Snapshot): Round {
+  const draft: Snapshot = {
+    version: state.version, env: state.env, devices: state.devices,
+    rules: state.rules, nextId: state.nextId, history: []
+  };
+  checkSnapshot(draft);
+  draft.devices = state.devices.map((d: Device): Device => {
+    return { id: d.id, on: d.on };
+  });
+  return runRound(draft, 0);
+}
+
+// 一次运行只读取一份环境。时间由调用者注入，测试时无需读取系统时钟。
+export function evaluate(state: Snapshot, time: number): Snapshot {
+  checkTime(time);
+  // 存档只包含 JSON 数据。先校验再深拷贝，后续编辑条件也不会篡改运行前的快照。
+  const next = JSON.parse(encode(state)) as Snapshot;
+  next.history.unshift(runRound(next, time));
   if (next.history.length > MAX_HISTORY) {
     next.history.pop();
   }
