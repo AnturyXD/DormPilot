@@ -3,7 +3,7 @@ import { Want } from '@kit.AbilityKit';
 
 export default class OpenHarmonyTestRunner implements TestRunner {
   onPrepare(): void {
-    // 每个测试都使用独立的内存快照，无需清理用户存档。
+    // 设备存储实验使用专属临时文件，其余用例在内存中运行。均不访问用户存档。
   }
 
   async onRun(): Promise<void> {
