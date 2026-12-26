@@ -1,18 +1,20 @@
 import { describe, expect, it } from '@ohos/hypium';
 import { Journal, StoragePort } from '../../../main/ets/data/Journal';
 import { evaluate } from '../../../main/ets/domain/Engine';
-import { factory } from '../../../main/ets/domain/Model';
+import { factory, Snapshot } from '../../../main/ets/domain/Model';
 import { night, START } from '../common/Fixtures';
 
 // 仅替换磁盘端口。序列化、双槽选择、保存队列和分片由真实的 Journal 执行。
 class MemoryPort implements StoragePort {
   private fields: Map<string, string> = new Map<string, string>();
   failRead: boolean = false;
+  failReadKey: string = '';
   failNextWrite: boolean = false;
+  failNextFlush: boolean = false;
   flushCount: number = 0;
 
   async read(key: string): Promise<string> {
-    if (this.failRead) {
+    if (this.failRead || key === this.failReadKey) {
       throw new Error('模拟读取异常');
     }
     return this.fields.get(key) ?? '';
@@ -28,6 +30,28 @@ class MemoryPort implements StoragePort {
 
   async flush(): Promise<void> {
     this.flushCount++;
+    if (this.failNextFlush) {
+      this.failNextFlush = false;
+      throw new Error('模拟落盘失败');
+    }
+  }
+}
+
+async function readError(journal: Journal): Promise<string> {
+  try {
+    await journal.load();
+    return '';
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
+async function writeError(journal: Journal, state: Snapshot): Promise<string> {
+  try {
+    await journal.save(state);
+    return '';
+  } catch (error) {
+    return (error as Error).message;
   }
 }
 
@@ -144,6 +168,92 @@ export default function journalTest(): void {
       }
       expect(message).assertEqual('存档不完整');
       expect(port.flushCount).assertEqual(2);
+    });
+
+    it('J07_flush_failure_preserves_committed_state_and_allows_retry', 0, async () => {
+      const port = new MemoryPort();
+      const journal = new Journal(port);
+      const previous = evaluate(factory(), START);
+      await journal.save(previous);
+      port.failNextFlush = true;
+      expect(await writeError(journal, night())).assertEqual('模拟落盘失败');
+      // 同一个 Preferences 实例可能仍有 put 成功但 flush 失败的缓存。
+      const restored = await new Journal(port).load();
+      expect(restored.snapshot).assertDeepEquals(previous);
+      await journal.save(night());
+      const retried = await new Journal(port).load();
+      expect(retried.snapshot).assertDeepEquals(night());
+    });
+
+    it('J08_failed_first_flush_must_not_become_a_backup', 0, async () => {
+      const port = new MemoryPort();
+      const journal = new Journal(port);
+      port.failNextFlush = true;
+      expect(await writeError(journal, night())).assertEqual('模拟落盘失败');
+      const restored = await new Journal(port).load();
+      expect(restored.snapshot).assertDeepEquals(factory());
+      expect(restored.note).assertEqual('本地模拟');
+    });
+
+    it('J09_missing_head_recovers_only_valid_slot', 0, async () => {
+      const port = new MemoryPort();
+      const journal = new Journal(port);
+      await journal.save(factory());
+      await journal.save(night());
+      await port.write('A_0', '');
+      await port.write('head', '');
+      const reader = new Journal(port);
+      const restored = await reader.load();
+      expect(restored.snapshot).assertDeepEquals(night());
+      expect(restored.note).assertEqual('已恢复备份');
+      await reader.save(factory());
+      expect(await port.read('head')).assertEqual('A');
+    });
+
+    it('J10_ambiguous_slots_do_not_guess_or_restore_defaults', 0, async () => {
+      const port = new MemoryPort();
+      const journal = new Journal(port);
+      await journal.save(factory());
+      await journal.save(night());
+      await port.write('head', '');
+      expect(await readError(new Journal(port))).assertContain('无法判断');
+      await port.write('head', 'X');
+      expect(await readError(new Journal(port))).assertContain('无法判断');
+      expect(port.flushCount).assertEqual(2);
+    });
+
+    it('J11_temporary_read_failure_must_not_revert_to_older_slot', 0, async () => {
+      const port = new MemoryPort();
+      const journal = new Journal(port);
+      await journal.save(factory());
+      await journal.save(night());
+      port.failReadKey = 'B_0';
+      const reader = new Journal(port);
+      expect(await readError(reader)).assertEqual('模拟读取异常');
+      port.failReadKey = '';
+      const retried = await reader.load();
+      expect(retried.snapshot).assertDeepEquals(night());
+      expect(port.flushCount).assertEqual(2);
+    });
+
+    it('J12_oversize_json_rejected_before_first_write', 0, async () => {
+      const port = new MemoryPort();
+      // 模拟上游快照携带额外载荷，超过可读的 64 片上限。存储层不能提交不可恢复的数据。
+      const text = JSON.stringify(factory());
+      const state = JSON.parse('{"extra":"' + 'x'.repeat(115201) + '",' + text.slice(1)) as Snapshot;
+      expect(await writeError(new Journal(port), state)).assertContain('存档过大');
+      expect(await port.read('A_0')).assertEqual('');
+      expect(await port.read('head')).assertEqual('');
+      expect(port.flushCount).assertEqual(0);
+    });
+
+    it('J13_missing_head_with_corrupt_only_slot_is_not_a_fresh_install', 0, async () => {
+      const port = new MemoryPort();
+      await new Journal(port).save(night());
+      await port.write('head', '');
+      await port.write('A_0', '');
+      expect((await readError(new Journal(port))).length).assertLarger(0);
+      expect(port.flushCount).assertEqual(1);
     });
   });
 }
