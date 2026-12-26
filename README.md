@@ -2,19 +2,38 @@
 
 夜里 29 ℃，高温通风想开风扇，夜间静音却要求关机。哪条规则会生效？DormPilot 可以在手机上改动条件、预演结果，再按执行顺序查看每台设备为什么改变或保持原状。所有环境和设备都在本地模拟，无需账号、网络或真实硬件。
 
-[查看约 62 秒的模拟器录屏](docs/DormPilot.mp4)　·　[软件需求说明书](docs/软件需求说明书.md)　·　[25 项测试输出](docs/evidence/final.txt)　·　[全部实测截图](docs/screenshots)
+[本版实录 · 61 秒](docs/Threshold.mp4)　·　[昼夜场景演示 · 62 秒](docs/DormPilot.mp4)　·　[软件需求说明书](docs/软件需求说明书.md)　·　[41 项测试输出](docs/evidence/audit-after.txt)　·　[实测截图](docs/screenshots)
 
 <table>
   <tr>
-    <td align="center"><img src="docs/screenshots/01-afternoon.jpeg" alt="午后自习场景和三项环境读数" width="235"><br>设置环境</td>
-    <td align="center"><img src="docs/screenshots/11-priority.jpeg" alt="编辑夜间通风，优先级调至 100" width="235"><br>修改优先级</td>
-    <td align="center"><img src="docs/screenshots/14-reversed.jpeg" alt="夜间通风执行，静音请求被拦截" width="235"><br>核对冲突</td>
+    <td align="center"><img src="docs/screenshots/31-preview50.jpeg" alt="微调至 50 lx 预览风扇关闭和两项冲突" width="235"><br>微调光照</td>
+    <td align="center"><img src="docs/screenshots/33-priority.jpeg" alt="自定联动 8 提至 P100" width="235"><br>调整优先级</td>
+    <td align="center"><img src="docs/screenshots/41-restored-record.jpeg" alt="重启后查到风扇由关变开，静音请求被拦截" width="235"><br>重启后查阅</td>
   </tr>
 </table>
 
-## 复现一次冲突
+## 只改变 1 lx，风扇会怎样？
 
-1. 从初始状态运行「午后自习」。温度 32 ℃、湿度 32%、照度 850 lx。系统开风扇、开加湿器、关窗帘。此时有 [3 项变化](docs/screenshots/02-afternoon-result.jpeg)。
+先用「午后」把环境设为 32 ℃、32%、850 lx，手动将风扇、台灯、加湿器关闭，拉开窗帘。保留五条默认规则启用。实录沿用已有存档，演示前停用了上一轮创建的 #6，#7 已删除。全新安装时新规则编号为 #6，结论相同。
+
+1. 在「规则」中[新建](docs/screenshots/27-new.jpeg)照度 ≤ 50 lx、开启风扇、优先级 75 的规则。[确认已保存](docs/screenshots/28-saved.jpeg)后回到模拟舱。可先尝试照度 < 0 lx，[编辑器会解释为什么无法保存](docs/screenshots/26-unreachable.jpeg)。
+2. 拖动照度滑块，再用两侧加减按钮精调读数。对照下面三轮，每轮先看预览，再点「运行联动」。切换场景和改读数本身都不会执行规则。
+
+| 设备时间 | 读数与优先级 | 运行结果 | 证据 |
+| --- | --- | --- | --- |
+| 04:19:56 | 51 lx、P75 | 两条低照度风扇规则都未命中。高温通风开启风扇，暗光照明开灯，干燥加湿开启加湿器。共 3 项变化、0 项冲突 | [预览](docs/screenshots/29-preview51.jpeg) · [执行](docs/screenshots/30-result51.jpeg) |
+| 04:20:03 | 50 lx、P75 | 只点一次减号。静音规则的两个条件同时成立，P90 先关风扇。P75 和 P60 都想开风扇，出现 2 项冲突 | [预览](docs/screenshots/31-preview50.jpeg) · [执行](docs/screenshots/32-conflicts.jpeg) |
+| 04:20:19 | 50 lx、P100 | [仅提高新规则的优先级](docs/screenshots/34-modified.jpeg)。风扇重新开启，P90 的反向请求计 1 项冲突，P60 同向请求记为重复 | [预览](docs/screenshots/35-preview.jpeg) · [执行](docs/screenshots/36-reversed.jpeg) · [其余明细](docs/screenshots/37-details.jpeg) |
+
+3. 等「已保存」后强停并重启。[进程查询](docs/evidence/threshold-restore.txt)依次为 5685、空、9905。[停止前](docs/screenshots/38-before.jpeg)和[重启后](docs/screenshots/39-restored.jpeg)均为 32 ℃、32%、50 lx，四台设备全开。[规则页](docs/screenshots/40-restored-rule.jpeg)保留 P100 和 #6 停用设置。记录页可分别回看 [P100](docs/screenshots/41-restored-record.jpeg) 和 [P75](docs/screenshots/42-previous.jpeg)。
+
+两段视频均为 HDC 采集的本地模拟器画面。新版视频按采样时间编码，跳过 14 个全黑的无效采样，图 32 取自该次采集的第 153 帧。图 39 为同一次重启后从历史页返回的截图。
+
+## 从午后到夜晚
+
+下述图 01～23 和第一段昼夜场景录屏来自 [ec90f8b](https://github.com/AnturyXD/DormPilot/tree/ec90f8b) 版本。当前版本增加了精调按钮、保存反馈和冲突编号。
+
+1. 使用五条默认规则运行「午后自习」。[运行前](docs/screenshots/01-afternoon.jpeg)风扇、台灯、加湿器关闭，窗帘拉开。温度 32 ℃、湿度 32%、照度 850 lx。系统开风扇、开加湿器、关窗帘。此时有 [3 项变化](docs/screenshots/02-afternoon-result.jpeg)。
 2. 切到「闷热夜晚」并运行。照度 20 lx、温度 29 ℃ 同时满足夜间静音的两个条件。P90 的静音先关风扇，P60 的高温通风被标成[冲突](docs/screenshots/04-conflict.jpeg)。台灯打开。加湿器没有匹配动作，保留上一轮的开启状态。
 3. 在「规则」中新建「夜间通风」，选照度 ≤ 50 lx、开启风扇、优先级 75。可以添加第二个条件、切换开关或取消编辑。使用单条件配置保存，启用后再次运行。此时 P90 仍决定关闭，即使风扇已经关闭，另外两次开机请求仍记为[冲突](docs/screenshots/10-two-conflicts.jpeg)。
 4. 将「夜间通风」改为 P100，保持环境不变，再运行。风扇开启，P90 的关机请求记为冲突，P60 的同向请求记为重复。在记录页切回[上一轮](docs/screenshots/19-previous.jpeg)，当时的 P75 保持不变。
@@ -46,7 +65,7 @@ hdc -t $target shell aa test -b com.antury.dormpilot -m entry_test -s unittest O
 hdc -t $target shell aa start -a EntryAbility -b com.antury.dormpilot
 ```
 
-核对重启时，等到右上角显示「已保存」，再执行以下命令。两次启动之间的进程查询应为空。
+以 Hypium 的 `Tests run: 41, Failure: 0, Error: 0, Pass: 41, Ignore: 0` 为通过依据。仅看命令退出码会遗漏断言失败。D 组只创建并清理 `dp_test_*` 实验文件。核对重启时，等到模拟舱右上角显示「已保存」，再执行以下命令。两次启动之间的进程查询应为空。
 
 ```powershell
 hdc -t $target shell pidof com.antury.dormpilot
@@ -80,18 +99,27 @@ flowchart TD
 | [Journal.ets](entry/src/main/ets/data/Journal.ets) | 写队列与双槽分段保存。当前槽损坏时尝试上一槽，两份均不可用时提示处理 |
 | [Index.ets](entry/src/main/ets/pages/Index.ets) 与 [RuleEditor.ets](entry/src/main/ets/pages/RuleEditor.ets) | 手动模拟、结果预览、规则编辑和按轮次回查。预览不写入历史 |
 
-该版本只保留最近 10 轮。场景按钮只改读数，规则在按下「运行联动」时执行。所谓「夜间」由低照度模拟，没有使用时钟或后台定时器。双槽共享同一份本地首选项文件，不能抵御整份文件丢失或应用卸载。
+记录只保留最近 10 轮。「夜间」由低照度模拟，没有使用时钟或后台定时器。页面按创建编号倒序展示，执行顺序以记录页为准。每个存档槽最多 64 段，每段最多 1800 个 UTF-16 码元，这是应用设定的上限。双槽共享同一份本地首选项文件，无法抵御整份文件丢失或应用卸载。
+
+读取端口暂时不可用时只提供重试。若当前槽内容损坏，可回退到有效备份。索引丢失且两槽都可读时无法判断新旧，应用会提示用户选择重读或确认重置。写入失败时会尝试撤回缓存中的目标槽段数和索引，页面显示重试入口。若写入和回滚持续同时失败，仍无法保证新修改已落盘。
 
 ## 测试与回归
 
 | 设备端 Hypium 用例 | 数量 | 主要断言 |
 | --- | ---: | --- |
-| [E01～E13](entry/src/ohosTest/ets/test/Engine.test.ets) | 13 | 双条件、等值、同级优先、冲突与重复、空规则、独立快照与记录上限 |
+| [E01～E18](entry/src/ohosTest/ets/test/Engine.test.ets) | 18 | 双条件、等值、同级优先、同名冲突、空规则、独立快照、无解区间与预览一致性 |
 | [C01～C06](entry/src/ohosTest/ets/test/Codec.test.ets) | 6 | 往返恢复、截断 JSON、版本错误、重复编号、越界阈值 |
-| [J01～J06](entry/src/ohosTest/ets/test/Journal.test.ets) | 6 | 通过内存存储接口模拟读写失败、损坏回退、排队保存、分段重组 |
+| [J01～J13](entry/src/ohosTest/ets/test/Journal.test.ets) | 13 | 用内存端口模拟临时读错、写入和落盘失败、损坏回退、索引丢失、超限及排队保存 |
+| [D01～D04](entry/src/ohosTest/ets/test/DeviceStore.test.ets) | 4 | 在真实 Preferences 文件比较缓存和重新打开的值，验证十轮数据完整恢复 |
 
-[首次运行](docs/evidence/baseline.txt)的 E10 检出规则浅拷贝。对返回值改名或修改嵌套阈值会影响输入。[修复](https://github.com/AnturyXD/DormPilot/commit/54bc4a2)后原组 [19 项全部通过](docs/evidence/fixed.txt)。加入存储组后，[最终 25 项全部通过](docs/evidence/final.txt)。模拟器实际强停和复读另行验证了真实 Preferences 的落盘路径。
+[首次运行](docs/evidence/baseline.txt)的 E10 检出规则浅拷贝。对返回值改名或修改嵌套阈值会影响输入。[修复](https://github.com/AnturyXD/DormPilot/commit/54bc4a2)后原组 [19 项全部通过](docs/evidence/fixed.txt)。加入首批存储用例后，[25 项通过](docs/evidence/final.txt)。
+
+[第二次复核](docs/evidence/audit-before.txt)新增 J07～J13，32 项中 7 项失败。例如 J11 让最新槽的第一段临时读取失败，旧逻辑直接返回旧数据。用户再保存就可能覆盖有效进度。[修复存档处理](https://github.com/AnturyXD/DormPilot/commit/52809cf)并补充规则和设备实测后，[41 项全部通过](docs/evidence/audit-after.txt)。
+
+### 同名实例读到新值，能证明写盘成功吗？
+
+D01～D03 先将 20 写入文件，再写入 51。[模拟器日志](docs/evidence/preferences.txt)显示，三组同名读取均为 51。移除实例缓存重新打开后，仅 put 的一组读回 20，异步 flush 和同步 flushSync 两组均为 51。正式页面等待异步 flush 完成后再提示保存成功。D04 通过业务接口连续保存 10 轮、清除实例缓存并重新打开，完整快照与预期一致。进程重启另由实录和 PID 记录验证。
 
 ## 技术参考
 
-[华为用户首选项接口说明](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/js-apis-data-preferences/)用于检查 API 版本和实例缓存限制。[HarmonyOS V5 持久化指南](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V5/data-persistence-by-preferences-V5/)用于核对写入与 flush 顺序。分段大小同时参考本地 API 17 SDK 的 `ets/api/@ohos.data.preferences.d.ts`。
+[华为用户首选项接口说明](https://developer.huawei.com/consumer/cn/doc/HarmonyOS-references/js-apis-data-preferences/)和本地 API 17 SDK 的 `ets/api/@ohos.data.preferences.d.ts` 用于核对重载版本。get、put、flush 基础异步接口从 API 9 提供，本工程使用的 getPreferences(context, options) Promise 重载从 API 10 提供，实验中的 flushSync 从 API 14 提供。[HarmonyOS V5 持久化指南](https://developer.huawei.com/consumer/en/doc/harmonyos-guides-V5/data-persistence-by-preferences-V5/)用于核对写入顺序。[ArkTS 持久化指南](https://developer.huawei.com/consumer/cn/doc/harmonyOS-guides/data-persistence-by-preferences/)用于比较 XML 和 API 18 起的 GSKV。本次只在 API 17 上验证了默认 XML 模式。
