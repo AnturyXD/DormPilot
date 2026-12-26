@@ -1,0 +1,4 @@
+12-26 04:18:09.867  5385  5385 I A03d00/JSAPP: [DPStore] mode=none cached=51 reopened=20 MAX_VALUE_LENGTH=16777216
+12-26 04:18:09.903  5385  5385 I A03d00/JSAPP: [DPStore] mode=async cached=51 reopened=51 MAX_VALUE_LENGTH=16777216
+12-26 04:18:09.920  5385  5385 I A03d00/JSAPP: [DPStore] mode=sync cached=51 reopened=51 MAX_VALUE_LENGTH=16777216
+12-26 04:18:10.081  5385  5385 I A03d00/JSAPP: [DPStore] journal rounds=10 lux=54 note=已恢复
