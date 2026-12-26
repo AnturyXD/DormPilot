@@ -1,10 +1,10 @@
 import { common } from '@kit.AbilityKit';
 import { process } from '@kit.ArkTS';
 import { Detail, DEVICE_NAMES, Environment, MAX_RULES, MAX_VALUES, METRICS, Round, Rule, Snapshot, UNITS,
-  describe, factory, preset, validateRule } from '../domain/Model';
+  describe, factory, preset, validateDraft } from '../domain/Model';
 import { decode, encode } from '../domain/Codec';
-import { evaluate } from '../domain/Engine';
-import { Journal, openJournal } from '../data/Journal';
+import { evaluate, previewRound } from '../domain/Engine';
+import { Journal, JournalDataError, openJournal } from '../data/Journal';
 import { RuleEditor } from './RuleEditor';
 
 const INK = '#102E32';
@@ -25,7 +25,8 @@ function pad(n: number): string {
 
 function clock(t: number): string {
   const d = new Date(t);
-  return pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+  const date = d.toDateString() === new Date().toDateString() ? '' : pad(d.getMonth() + 1) + '/' + pad(d.getDate()) + ' ';
+  return date + pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
 }
 
 function statusColor(status: string): string {
@@ -62,6 +63,7 @@ struct Index {
   @State private note: string = '正在读取';
   @State private ready: boolean = false;
   @State private problem: string = '';
+  @State private canReset: boolean = false;
   private journal?: Journal;
   private revision: number = 0;
 
@@ -84,6 +86,8 @@ struct Index {
   private async restore(): Promise<void> {
     this.problem = '';
     this.ready = false;
+    this.canReset = false;
+    this.journal = undefined;
     try {
       const journal = await openJournal(getContext(this) as common.UIAbilityContext);
       this.journal = journal;
@@ -93,8 +97,11 @@ struct Index {
       this.ready = true;
       console.info('[DormPilot] pid=' + process.pid + ' ' + this.note + ' rules=' + this.model.rules.length +
         ' history=' + this.model.history.length);
-    } catch {
-      this.problem = '存档读取失败。可重试，或使用默认数据重新开始。';
+    } catch (error) {
+      // 临时读错时禁止写默认值，避免以旧数据或空数据覆盖尚未读出的进度。
+      this.canReset = error instanceof JournalDataError;
+      this.problem = this.canReset ? (error as Error).message + '。可重试，或确认后重新开始。' :
+        '暂时无法读取本地存档，请稍后重试。原数据未修改。';
     }
   }
 
@@ -160,7 +167,7 @@ struct Index {
   private setMetric(index: number, value: number, mode: SliderChangeMode): void {
     // 拖动期间仅刷新预览，释放时才写盘，避免每一帧写入完整历史。
     const env = this.model.env;
-    const v = Math.round(value);
+    const v = Math.max(0, Math.min(MAX_VALUES[index], Math.round(value)));
     this.model.env = {
       temperature: index === 0 ? v : env.temperature,
       humidity: index === 1 ? v : env.humidity,
@@ -199,7 +206,7 @@ struct Index {
 
   private saveRule(rule: Rule): void {
     const next = this.copy();
-    const error = validateRule(rule);
+    const error = validateDraft(rule);
     if (error) {
       this.getUIContext().getPromptAction().showToast({ message: error });
       return;
@@ -244,18 +251,26 @@ struct Index {
 
   // 预览只在副本中求值，不写设备或历史，实际执行仍由运行按钮触发。
   private preview(): string {
-    const round = evaluate(this.model, 0).history[0];
-    const conflict = round.details.find((d: Detail) => d.status === '冲突');
-    if (conflict) {
-      const winner = round.details.find((d: Detail) =>
-        d.device === conflict.device && (d.status === '执行' || d.status === '维持'));
-      if (winner) {
-        return DEVICE_NAMES[conflict.device] + '有冲突，将优先采用「' + winner.name + '」';
-      }
-    }
+    const round = previewRound(this.model);
     const changes = round.details.filter((d: Detail) => d.status === '执行')
       .map((d: Detail) => DEVICE_NAMES[d.device] + '将' + (d.on ? '开启' : '关闭'));
-    return changes.length > 0 ? changes.join('，') : '本轮预计维持当前设备状态';
+    const summary = changes.length > 0 ? changes.join('，') : '本轮预计维持当前设备状态';
+    const conflicts = round.details.filter((d: Detail) => d.status === '冲突');
+    if (!conflicts.length) {
+      return summary;
+    }
+    const winners = round.details.filter((d: Detail) => (d.status === '执行' || d.status === '维持') &&
+      conflicts.some((c: Detail) => c.device === d.device));
+    return summary + '。' + conflicts.length + ' 项冲突，' +
+      winners.map((d: Detail) => DEVICE_NAMES[d.device] + '按 #' + d.ruleId + '「' + d.name + '」处理').join('，');
+  }
+
+  @Builder
+  saveStatus() {
+    Row({ space: 5 }) {
+      Circle().width(7).height(7).fill(this.note.includes('失败') ? ORANGE : GREEN);
+      Text(this.note).fontSize(13).fontColor(this.note.includes('失败') ? ORANGE : MUTED);
+    }.id('saveStatus').height(36).onClick(() => { if (this.note.includes('失败')) { this.persist(); } });
   }
 
   @Builder
@@ -267,10 +282,7 @@ struct Index {
         Button('＋ 新建规则').id('newRule').height(36).fontSize(14).fontWeight(FontWeight.Medium)
           .backgroundColor(GREEN).onClick(() => this.add());
       } else {
-        Row({ space: 5 }) {
-          Circle().width(7).height(7).fill(this.note.includes('失败') ? ORANGE : GREEN);
-          Text(this.note).fontSize(13).fontColor(this.note.includes('失败') ? ORANGE : MUTED);
-        }.height(36).onClick(() => { if (this.note.includes('失败')) { this.persist(); } });
+        this.saveStatus();
       }
     }.width('100%').height(58);
   }
@@ -301,6 +313,17 @@ struct Index {
   }
 
   @Builder
+  stepButton(index: number, delta: number) {
+    Button(delta > 0 ? '＋' : '−', { type: ButtonType.Circle })
+      .width(30).height(30).fontSize(18).fontColor(GREEN).backgroundColor(PALE)
+      .id((delta > 0 ? 'increase' : 'decrease') + index)
+      .accessibilityText(METRICS[index] + (delta > 0 ? '增加一' : '减少一') + UNITS[index])
+      .enabled(delta > 0 ? sensorValue(this.model.env, index) < MAX_VALUES[index] :
+        sensorValue(this.model.env, index) > 0)
+      .onClick(() => this.setMetric(index, sensorValue(this.model.env, index) + delta, SliderChangeMode.Click));
+  }
+
+  @Builder
   sensor(index: number) {
     Row({ space: 6 }) {
       Text(METRICS[index]).fontColor(INK).fontSize(15).fontWeight(FontWeight.Medium);
@@ -309,8 +332,10 @@ struct Index {
         .selectedColor(index === 0 ? '#E19251' : (index === 1 ? '#4D96B0' : '#3B9F79'))
         .trackColor('#E7EEEA').blockColor(WHITE)
         .onChange((value: number, mode: SliderChangeMode) => this.setMetric(index, value, mode));
-      Text(sensorValue(this.model.env, index) + ' ' + UNITS[index]).width(67)
-        .textAlign(TextAlign.End).fontSize(16).fontColor(INK).fontWeight(FontWeight.Bold);
+      this.stepButton(index, -1);
+      Text(sensorValue(this.model.env, index) + ' ' + UNITS[index]).width(62)
+        .textAlign(TextAlign.Center).fontSize(16).fontColor(INK).fontWeight(FontWeight.Bold);
+      this.stepButton(index, 1);
     }.height(40).width('100%');
   }
 
@@ -381,6 +406,7 @@ struct Index {
         Row({ space: 6 }) {
           Image(ICONS[rule.device]).width(16).height(16);
           Text((rule.on ? '开启' : '关闭') + DEVICE_NAMES[rule.device]).fontSize(14).fontColor(GREEN);
+          Text('#' + rule.id).fontColor(MUTED).fontSize(12);
           Text('编辑 ›').fontColor(MUTED).fontSize(13).margin({ left: 6 });
         }
       }.alignItems(HorizontalAlign.Start).layoutWeight(1).id('edit' + rule.id).onClick(() => this.edit(rule));
@@ -392,8 +418,6 @@ struct Index {
   @Builder
   rules() {
     Column({ space: 10 }) {
-      Text('P 值越大越优先，同级按创建顺序执行。').width('100%').fontSize(13).fontColor(MUTED)
-        .margin({ bottom: 3 });
       if (this.model.rules.length === 0) {
         Text('暂无规则，请点击右上角新建规则。').width('100%').padding(18).fontColor(MUTED);
       }
@@ -446,7 +470,7 @@ struct Index {
         Text(DEVICE_NAMES[d.device] + '   ' + labelState(d.before) + ' → ' + labelState(d.after))
           .fontSize(14).fontColor(GREEN).fontWeight(FontWeight.Medium);
         Blank();
-        Text('请求' + (d.on ? '开启' : '关闭')).fontSize(12).fontColor(MUTED);
+        Text('#' + d.ruleId + '  设定' + (d.on ? '开启' : '关闭')).fontSize(12).fontColor(MUTED);
       }.width('100%');
     }.width('100%').padding(13).borderRadius(16).backgroundColor(WHITE);
   }
@@ -503,7 +527,7 @@ struct Index {
           } else {
             Text(this.problem).fontSize(16).fontColor(INK);
             Button('重新读取').backgroundColor(GREEN).onClick(() => this.restore());
-            if (this.journal) {
+            if (this.canReset) {
               Button('使用默认数据').fontColor(GREEN).backgroundColor(MINT).onClick(() => this.resetAfterError());
             }
           }
@@ -514,6 +538,12 @@ struct Index {
       } else {
         Column() {
           this.header();
+          if (this.tab === 1) {
+            Row({ space: 8 }) {
+              Text('P 值越大越优先，同级按编号升序。').layoutWeight(1).fontSize(13).fontColor(MUTED);
+              this.saveStatus();
+            }.width('100%').margin({ bottom: 6 });
+          }
           Scroll() {
             Column() {
               if (this.tab === 0) {
